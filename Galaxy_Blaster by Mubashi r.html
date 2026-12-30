@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mubashir Galaxy Blaster</title>
+<style>
+:root{--lime:#a8f06a;--cyan:#61e7ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:20px 12px;display:flex;justify-content:center;align-items:center;background:radial-gradient(circle at 50% 0%,#26366d 0%,#10152f 42%,#060915 100%);color:#f4f7ff;font-family:Arial,Helvetica,sans-serif}
+.shell{width:min(100%,470px);text-align:center}
+.eyebrow{color:var(--cyan);font-size:11px;font-weight:800;letter-spacing:4px;margin:0 0 8px}
+h1{margin:0;font-size:clamp(27px,8vw,39px);letter-spacing:1.5px}
+h1 span{color:var(--lime)}
+.subtitle{margin:8px 0 18px;color:#b8c5e7;font-size:13px}
+.hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.hud div{padding:9px 6px;border:1px solid #34456f;border-radius:12px;background:#111a31dd}
+.hud small{display:block;color:#aebde0;font-size:10px;letter-spacing:1px}
+.hud strong{display:block;margin-top:4px;color:var(--lime);font-size:20px}
+.game-wrap{position:relative;width:min(100%,420px);margin:auto;overflow:hidden;border:2px solid var(--cyan);border-radius:17px;box-shadow:0 0 26px #39c9ff40,0 15px 38px #0008;background:#080d22}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+.overlay{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:25px;background:#080d22e8}
+.overlay.hidden{display:none}
+.overlay h2{color:var(--lime);font-size:27px;margin:0 0 8px}
+.overlay p{color:#d4def8;line-height:1.5;max-width:290px}
+button{border:0;border-radius:11px;padding:12px 19px;color:#081321;background:var(--lime);font-size:14px;font-weight:800;cursor:pointer;touch-action:none}
+button:active{transform:scale(.97)}
+.controls{display:flex;justify-content:center;align-items:center;gap:12px;margin:13px 0 8px}
+.controls button{min-width:64px;height:46px;font-size:21px}
+.controls .fire{min-width:104px;color:#061321;background:var(--cyan);font-size:13px}
+.help,footer{color:#9baaca;font-size:11px;line-height:1.5}
+footer{margin-top:15px;letter-spacing:2px}
+</style>
+</head>
+<body>
+<main class="shell">
+  <p class="eyebrow">MUBASHIR ARCADE PRESENTS</p>
+  <h1>GALAXY <span>BLASTER</span></h1>
+  <p class="subtitle">Defend the galaxy · Collect points · Beat your high score</p>
+
+  <section class="hud" aria-live="polite">
+    <div><small>SCORE</small><strong id="score">0</strong></div>
+    <div><small>BEST</small><strong id="best">0</strong></div>
+    <div><small>LIVES</small><strong id="lives">3</strong></div>
+  </section>
+
+  <div class="game-wrap">
+    <canvas id="game" width="420" height="620" aria-label="Galaxy Blaster arcade game"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="overlay-title">READY, PILOT?</h2>
+      <p id="overlay-text">Move your spaceship and fire glowing energy orbs at the colorful targets.</p>
+      <p><b>Keyboard:</b> A / D or ← / → to move, SPACE to fire.</p>
+      <button id="start" type="button">START MISSION</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="left" type="button" aria-label="Move left">←</button>
+    <button id="fire" class="fire" type="button">HOLD TO FIRE</button>
+    <button id="right" type="button" aria-label="Move right">→</button>
+  </div>
+  <p class="help">Desktop: A / D or Arrow keys + Space · Phone: use the buttons</p>
+  <footer>© MUBASHIR GALAXY ARCADE</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const livesEl = document.getElementById("lives");
+  const overlay = document.getElementById("overlay");
+  const titleEl = document.getElementById("overlay-title");
+  const textEl = document.getElementById("overlay-text");
+  const startButton = document.getElementById("start");
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const colors = ["#ff6b9a", "#ffbd5c", "#8d87ff", "#58e6c1", "#6bd8ff"];
+
+  let player;
+  let shots = [];
+  let targets = [];
+  let particles = [];
+  let stars = [];
+  let score = 0;
+  let lives = 3;
+  let best = 0;
+  let running = false;
+  let lastTime = 0;
+  let spawnClock = 0;
+  let fireClock = 0;
+  let animationId = 0;
+  let leftHeld = false;
+  let rightHeld = false;
+  let fireHeld = false;
+  let invulnerable = 0;
+
+  try {
+    best = Number(localStorage.getItem("mubashirGalaxyBest")) || 0;
+  } catch (error) {
+    best = 0;
+  }
+  bestEl.textContent = String(best);
+
+  for (let i = 0; i < 75; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      size: Math.random() * 2 + 0.5,
+      speed: Math.random() * 35 + 15
+    });
+  }
+
+  function resetGame() {
+    player = { x: W / 2, y: H - 65, width: 38, height: 46, speed: 275 };
+    shots = [];
+    targets = [];
+    particles = [];
+    score = 0;
+    lives = 3;
+    spawnClock = 0;
+    fireClock = 0;
+    invulnerable = 0;
+    leftHeld = false;
+    rightHeld = false;
+    fireHeld = false;
+    scoreEl.textContent = "0";
+    livesEl.textContent = "3";
+  }
+
+  function drawBackground(delta) {
+    const gradient = ctx.createLinearGradient(0, 0, 0, H);
+    gradient.addColorStop(0, "#10183b");
+    gradient.addColorStop(1, "#080b20");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+
+    for (const star of stars) {
+      star.y += star.speed * delta / 1000;
+      if (star.y > H) {
+        star.y = 0;
+        star.x = Math.random() * W;
+      }
+      ctx.globalAlpha = 0.45 + (star.size / 4);
+      ctx.fillStyle = "#e2f4ff";
+      ctx.fillRect(star.x, star.y, star.size, star.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawShip() {
+    if (invulnerable > 0 && Math.floor(invulnerable / 100) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = "#54eaff";
+
+    ctx.fillStyle = "#ffb85c";
+    ctx.beginPath();
+    ctx.moveTo(-8, 17);
+    ctx.lineTo(0, 34 + Math.random() * 5);
+    ctx.lineTo(8, 17);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#61e7ff";
+    ctx.beginPath();
+    ctx.moveTo(0, -25);
+    ctx.lineTo(21, 19);
+    ctx.lineTo(0, 11);
+    ctx.lineTo(-21, 19);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.shadowBlur = 5;
+    ctx.fillStyle = "#eaffff";
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 6, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTarget(target) {
+    ctx.save();
+    ctx.shadowBlur = 17;
+    ctx.shadowColor = target.color;
+    ctx.fillStyle = target.color;
+    ctx.beginPath();
+    ctx.arc(target.x, target.y, target.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#fff5ff";
+    ctx.beginPath();
+    ctx.arc(target.x - 5, target.y - 5, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#252348";
+    ctx.beginPath();
+    ctx.arc(target.x + 5, target.y + 4, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawShots() {
+    for (const shot of shots) {
+      ctx.save();
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = "#72f7ff";
+      ctx.fillStyle = "#c9ffff";
+      ctx.beginPath();
+      ctx.ellipse(shot.x, shot.y, 4, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / 450);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(delta) {
+    drawBackground(delta);
+    drawShots();
+    for (const target of targets) drawTarget(target);
+    drawParticles();
+    if (player) drawShip();
+  }
+
+  function shoot() {
+    shots.push({ x: player.x, y: player.y - 27, speed: 470 });
+  }
+
+  function addBurst(x, y, color) {
+    for (let i = 0; i < 12; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = Math.random() * 100 + 35;
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 450,
+        size: Math.random() * 3 + 1,
+        color
+      });
+    }
+  }
+
+  function spawnTarget() {
+    const radius = 16 + Math.random() * 5;
+    targets.push({
+      x: radius + Math.random() * (W - radius * 2),
+      y: -radius,
+      radius,
+      speed: 85 + Math.min(score * 1.7, 100),
+      color: colors[Math.floor(Math.random() * colors.length)],
+      drift: (Math.random() - 0.5) * 45
+    });
+  }
+
+  function hitTest(shot, target) {
+    const dx = shot.x - target.x;
+    const dy = shot.y - target.y;
+    return Math.sqrt(dx * dx + dy * dy) < target.radius + 7;
+  }
+
+  function loseLife() {
+    if (invulnerable > 0) return;
+    lives -= 1;
+    livesEl.textContent = String(lives);
+    invulnerable = 1300;
+    addBurst(player.x, player.y, "#61e7ff");
+    if (lives <= 0) finishGame();
+  }
+
+  function finishGame() {
+    running = false;
+    if (score > best) {
+      best = score;
+      bestEl.textContent = String(best);
+      try {
+        localStorage.setItem("mubashirGalaxyBest", String(best));
+      } catch (error) {
+        // The game still works if browser storage is unavailable.
+      }
+    }
+    titleEl.textContent = "MISSION COMPLETE!";
+    textEl.textContent = "Final score: " + score + ". Press below to play again.";
+    startButton.textContent = "PLAY AGAIN";
+    overlay.classList.remove("hidden");
+  }
+
+  function update(delta) {
+    const seconds = delta / 1000;
+
+    if (leftHeld) player.x -= player.speed * seconds;
+    if (rightHeld) player.x += player.speed * seconds;
+    player.x = Math.max(25, Math.min(W - 25, player.x));
+
+    if (invulnerable > 0) invulnerable -= delta;
+
+    fireClock += delta;
+    if (fireHeld && fireClock >= 190) {
+      shoot();
+      fireClock = 0;
+    }
+
+    spawnClock += delta;
+    const spawnEvery = Math.max(360, 930 - score * 3);
+    if (spawnClock >= spawnEvery) {
+      spawnTarget();
+      spawnClock = 0;
+    }
+
+    for (const shot of shots) shot.y -= shot.speed * seconds;
+    shots = shots.filter(shot => shot.y > -20);
+
+    for (const target of targets) {
+      target.y += target.speed * seconds;
+      target.x += target.drift * seconds;
+      if (target.x < target.radius || target.x > W - target.radius) {
+        target.drift *= -1;
+      }
+    }
+
+    for (let ti = targets.length - 1; ti >= 0; ti--) {
+      const target = targets[ti];
+      let removed = false;
+
+      for (let si = shots.length - 1; si >= 0; si--) {
+        if (hitTest(shots[si], target)) {
+          shots.splice(si, 1);
+          targets.splice(ti, 1);
+          addBurst(target.x, target.y, target.color);
+          score += 10;
+          scoreEl.textContent = String(score);
+          removed = true;
+          break;
+        }
+      }
+      if (removed) continue;
+
+      const closeToShip = Math.abs(target.x - player.x) < target.radius + 21 &&
+        Math.abs(target.y - player.y) < target.radius + 22;
+      if (closeToShip) {
+        targets.splice(ti, 1);
+        loseLife();
+        continue;
+      }
+
+      if (target.y - target.radius > H) {
+        targets.splice(ti, 1);
+      }
+    }
+
+    for (const p of particles) {
+      p.x += p.vx * seconds;
+      p.y += p.vy * seconds;
+      p.life -= delta;
+    }
+    particles = particles.filter(p => p.life > 0);
+  }
+
+  function loop(timestamp) {
+    if (!running) return;
+    if (!lastTime) lastTime = timestamp;
+    const delta = Math.min(timestamp - lastTime, 40);
+    lastTime = timestamp;
+    update(delta);
+    draw(delta);
+    if (running) animationId = requestAnimationFrame(loop);
+  }
+
+  function startGame() {
+    cancelAnimationFrame(animationId);
+    resetGame();
+    overlay.classList.add("hidden");
+    running = true;
+    lastTime = 0;
+    animationId = requestAnimationFrame(loop);
+  }
+
+  function setHold(button, setter) {
+    button.addEventListener("pointerdown", event => {
+      event.preventDefault();
+      setter(true);
+      if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener("pointerup", () => setter(false));
+    button.addEventListener("pointercancel", () => setter(false));
+    button.addEventListener("lostpointercapture", () => setter(false));
+    button.addEventListener("contextmenu", event => event.preventDefault());
+  }
+
+  setHold(document.getElementById("left"), value => leftHeld = value);
+  setHold(document.getElementById("right"), value => rightHeld = value);
+  setHold(document.getElementById("fire"), value => fireHeld = value);
+
+  const keys = new Set();
+  document.addEventListener("keydown", event => {
+    const key = event.key.toLowerCase();
+    if (["arrowleft", "arrowright", " ", "a", "d"].includes(key)) {
+      event.preventDefault();
+    }
+    keys.add(key);
+    if (key === " " && !event.repeat) fireHeld = true;
+    if (key === "arrowleft" || key === "a") leftHeld = true;
+    if (key === "arrowright" || key === "d") rightHeld = true;
+  });
+
+  document.addEventListener("keyup", event => {
+    const key = event.key.toLowerCase();
+    keys.delete(key);
+    if (key === " ") fireHeld = false;
+    if (key === "arrowleft" || key === "a") leftHeld = false;
+    if (key === "arrowright" || key === "d") rightHeld = false;
+  });
+
+  window.addEventListener("blur", () => {
+    leftHeld = false;
+    rightHeld = false;
+    fireHeld = false;
+  });
+
+  startButton.addEventListener("click", startGame);
+
+  draw(0);
+})();
+</script>
+</body>
+</html>
